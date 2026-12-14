@@ -1,0 +1,84 @@
+public void ClearFilters() {
+    WaitForBeingClickable(By.Id("ClearFilters"));
+    _driver.FindElement(By.Id("ClearFilters")).Click();
+    System.Threading.Thread.Sleep(2000); // espera a que se recargue la tabla
+}
+
+public bool CheckMaterialesEnCarrito(List<(int id, string nombre)> esperados) {
+    // mismo número de materiales en el carrito
+    if (_driver.FindElements(By.CssSelector("[id^='removeMaterial_']")).Count != esperados.Count)
+        return false;
+    foreach (var (id, nombre) in esperados) {
+        WaitForBeingVisible(By.Id($"removeMaterial_{id}"));
+        var li = _driver.FindElement(By.XPath($"//button[@id='removeMaterial_{id}']/ancestor::li"));
+        if (!li.Text.Contains(nombre)) return false;
+    }
+    return true;
+}
+[Fact]
+[Trait("LevelTesting", "Funcional Testing")]
+public void CU3_20_BF_AF0_AF0_FiltrarDosVecesCarrito() {
+    //Act
+    InitialStepsForAlquilarMaterial_UIT();
+    listmateriales.FilterMateriales("3", "");                       // precio <= 3: solo el balón de baloncesto
+    listmateriales.SelectMateriales(new List<int> { materialId2 });
+    listmateriales.ClearFilters();
+    listmateriales.FilterMateriales("", "2");                       // tipo 2: la raqueta
+    listmateriales.SelectMateriales(new List<int> { materialId3 });
+
+    //Assert
+    Assert.True(listmateriales.CheckMaterialesEnCarrito(new List<(int, string)> {
+        (materialId2, materialNombre2), (materialId3, materialNombre3) }),
+        "Error: el carrito no muestra los dos materiales");
+    Assert.True(listmateriales.CheckCarrito("6,50"));            // 2,50 + 4,00
+}
+listmateriales.FilterMateriales("", "1");
+listmateriales.SelectMateriales(new List<int> { materialId1 });
+listmateriales.ClearFilters();
+listmateriales.FilterMateriales("4", "");
+listmateriales.SelectMateriales(new List<int> { materialId3 });
+Assert.True(listmateriales.CheckMaterialesEnCarrito(new List<(int, string)> {
+    (materialId1, materialNombre1), (materialId3, materialNombre3) }));
+Assert.True(listmateriales.CheckCarrito("7,50"));   // 3,50 + 4,00
+listmateriales.FilterMateriales("3", "");
+listmateriales.SelectMateriales(new List<int> { materialId2, materialId2 }); // cantidad 2
+listmateriales.ClearFilters();
+listmateriales.FilterMateriales("", "2");
+listmateriales.SelectMateriales(new List<int> { materialId3 });
+Assert.True(listmateriales.CheckMaterialesEnCarrito(new List<(int, string)> {
+    (materialId2, materialNombre2), (materialId3, materialNombre3) }));
+Assert.True(listmateriales.CheckCarrito("9,00")); 
+listmateriales.FilterMateriales("", "2");
+listmateriales.SelectMateriales(new List<int> { materialId3, materialId3, materialId3,
+                                                materialId3, materialId3, materialId3 });
+Assert.Equal($"El material {materialNombre3} no está disponible.",
+    listmateriales.GetMessageMaterialNoDisponible(), ignoreCase: true);
+Assert.True(listmateriales.CheckCarrito("20,00"));  // se quedan 5 x 4,00
+listmateriales.RealizarAlquiler();
+createalquiler.RemoveMaterial(materialId2);
+Assert.True(createalquiler.CheckPrecioTotal("4,00"));   // en el formulario va sin €
+createalquiler.FillInAlquilerInfo(userNombre, userApellidos, userDni, userTelefono, "Bizum", "600987654");
+createalquiler.FillInDescripcion(materialDescripcion2, materialId3);
+createalquiler.PressFinalizarAlquiler();
+createalquiler.PressOkModalDialog();
+Assert.True(detailalquiler.CheckAlquilerDetail(userNombre, userApellidos, userDni, userEmail,
+    userTelefono, "Bizum", DateTime.Today.AddDays(1), materialPrecio3));
+    listmateriales.FilterMateriales("3", "");
+listmateriales.SelectMateriales(new List<int> { materialId2 });
+listmateriales.RealizarAlquiler();
+createalquiler.FillInAlquilerInfo(userNombre, userApellidos, userDni, userTelefono, "Bizum", "600987654");
+createalquiler.PressModifyMateriales();               // AF6: vuelta a la lista
+listmateriales.ClearFilters();
+listmateriales.FilterMateriales("", "2");
+listmateriales.SelectMateriales(new List<int> { materialId3 });
+listmateriales.RealizarAlquiler();
+Assert.True(createalquiler.CheckDatosPago("600987654"), "Se han perdido los datos del pago");
+createalquiler.FillInDescripcion(materialDescripcion2, materialId2);
+createalquiler.FillInDescripcion(materialDescripcion2, materialId3);
+createalquiler.PressFinalizarAlquiler();
+createalquiler.PressOkModalDialog();
+Assert.True(detailalquiler.CheckAlquilerDetail(userNombre, userApellidos, userDni, userEmail,
+    userTelefono, "Bizum", DateTime.Today.AddDays(1), "6,50 €"));
+Assert.True(detailalquiler.CheckListOfMateriales(new List<string[]> {
+    new[] { materialNombre2, materialTipoMaterial2, materialTipoDeporte2, "1", materialPrecio2, materialPrecio2, materialDescripcion2 },
+    new[] { materialNombre3, materialTipoMaterial3, materialTipoDeporte3, "1", materialPrecio3, materialPrecio3, materialDescripcion2 } }));
