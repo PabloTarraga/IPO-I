@@ -1,84 +1,174 @@
-public void ClearFilters() {
-    WaitForBeingClickable(By.Id("ClearFilters"));
-    _driver.FindElement(By.Id("ClearFilters")).Click();
-    System.Threading.Thread.Sleep(2000); // espera a que se recargue la tabla
-}
+D1. El del año pasado: id negativo → NotFound. Si el id no es nulo y es menor que 0, devuelve NotFound sin consultar la base de datos.
 
-public bool CheckMaterialesEnCarrito(List<(int id, string nombre)> esperados) {
-    // mismo número de materiales en el carrito
-    if (_driver.FindElements(By.CssSelector("[id^='removeMaterial_']")).Count != esperados.Count)
-        return false;
-    foreach (var (id, nombre) in esperados) {
-        WaitForBeingVisible(By.Id($"removeMaterial_{id}"));
-        var li = _driver.FindElement(By.XPath($"//button[@id='removeMaterial_{id}']/ancestor::li"));
-        if (!li.Text.Contains(nombre)) return false;
+En AlquilerController
+
+public async Task<ActionResult> GetAlquiler(int? id)          // int -> int? (puede ser nulo)
+{
+    if (id != null && id < 0)
+    {
+        _logger.LogError($"Error: el id {id} no puede ser negativo");
+        return NotFound();
     }
-    return true;
-}
-[Fact]
-[Trait("LevelTesting", "Funcional Testing")]
-public void CU3_20_BF_AF0_AF0_FiltrarDosVecesCarrito() {
-    //Act
-    InitialStepsForAlquilarMaterial_UIT();
-    listmateriales.FilterMateriales("3", "");                       // precio <= 3: solo el balón de baloncesto
-    listmateriales.SelectMateriales(new List<int> { materialId2 });
-    listmateriales.ClearFilters();
-    listmateriales.FilterMateriales("", "2");                       // tipo 2: la raqueta
-    listmateriales.SelectMateriales(new List<int> { materialId3 });
 
-    //Assert
-    Assert.True(listmateriales.CheckMaterialesEnCarrito(new List<(int, string)> {
-        (materialId2, materialNombre2), (materialId3, materialNombre3) }),
-        "Error: el carrito no muestra los dos materiales");
-    Assert.True(listmateriales.CheckCarrito("6,50"));            // 2,50 + 4,00
+    var alquiler = await _context.Alquileres
+        .Where(a => a.IdAlquiler == id)
+        // ...el resto igual
+
 }
-listmateriales.FilterMateriales("", "1");
-listmateriales.SelectMateriales(new List<int> { materialId1 });
-listmateriales.ClearFilters();
-listmateriales.FilterMateriales("4", "");
-listmateriales.SelectMateriales(new List<int> { materialId3 });
-Assert.True(listmateriales.CheckMaterialesEnCarrito(new List<(int, string)> {
-    (materialId1, materialNombre1), (materialId3, materialNombre3) }));
-Assert.True(listmateriales.CheckCarrito("7,50"));   // 3,50 + 4,00
-listmateriales.FilterMateriales("3", "");
-listmateriales.SelectMateriales(new List<int> { materialId2, materialId2 }); // cantidad 2
-listmateriales.ClearFilters();
-listmateriales.FilterMateriales("", "2");
-listmateriales.SelectMateriales(new List<int> { materialId3 });
-Assert.True(listmateriales.CheckMaterialesEnCarrito(new List<(int, string)> {
-    (materialId2, materialNombre2), (materialId3, materialNombre3) }));
-Assert.True(listmateriales.CheckCarrito("9,00")); 
-listmateriales.FilterMateriales("", "2");
-listmateriales.SelectMateriales(new List<int> { materialId3, materialId3, materialId3,
-                                                materialId3, materialId3, materialId3 });
-Assert.Equal($"El material {materialNombre3} no está disponible.",
-    listmateriales.GetMessageMaterialNoDisponible(), ignoreCase: true);
-Assert.True(listmateriales.CheckCarrito("20,00"));  // se quedan 5 x 4,00
-listmateriales.RealizarAlquiler();
-createalquiler.RemoveMaterial(materialId2);
-Assert.True(createalquiler.CheckPrecioTotal("4,00"));   // en el formulario va sin €
-createalquiler.FillInAlquilerInfo(userNombre, userApellidos, userDni, userTelefono, "Bizum", "600987654");
-createalquiler.FillInDescripcion(materialDescripcion2, materialId3);
-createalquiler.PressFinalizarAlquiler();
-createalquiler.PressOkModalDialog();
-Assert.True(detailalquiler.CheckAlquilerDetail(userNombre, userApellidos, userDni, userEmail,
-    userTelefono, "Bizum", DateTime.Today.AddDays(1), materialPrecio3));
-    listmateriales.FilterMateriales("3", "");
-listmateriales.SelectMateriales(new List<int> { materialId2 });
-listmateriales.RealizarAlquiler();
-createalquiler.FillInAlquilerInfo(userNombre, userApellidos, userDni, userTelefono, "Bizum", "600987654");
-createalquiler.PressModifyMateriales();               // AF6: vuelta a la lista
-listmateriales.ClearFilters();
-listmateriales.FilterMateriales("", "2");
-listmateriales.SelectMateriales(new List<int> { materialId3 });
-listmateriales.RealizarAlquiler();
-Assert.True(createalquiler.CheckDatosPago("600987654"), "Se han perdido los datos del pago");
-createalquiler.FillInDescripcion(materialDescripcion2, materialId2);
-createalquiler.FillInDescripcion(materialDescripcion2, materialId3);
-createalquiler.PressFinalizarAlquiler();
-createalquiler.PressOkModalDialog();
-Assert.True(detailalquiler.CheckAlquilerDetail(userNombre, userApellidos, userDni, userEmail,
-    userTelefono, "Bizum", DateTime.Today.AddDays(1), "6,50 €"));
-Assert.True(detailalquiler.CheckListOfMateriales(new List<string[]> {
-    new[] { materialNombre2, materialTipoMaterial2, materialTipoDeporte2, "1", materialPrecio2, materialPrecio2, materialDescripcion2 },
-    new[] { materialNombre3, materialTipoMaterial3, materialTipoDeporte3, "1", materialPrecio3, materialPrecio3, materialDescripcion2 } }));
+
+GetAlquiler_test
+
+[Fact]
+[Trait("LevelTesting", "Unit Testing")]
+[Trait("Database", "WithoutFixture")]
+public async Task GetAlquiler_IdNegativo_NotFound_test()
+{
+    // Arrange
+    var mock = new Mock<ILogger<AlquilerController>>();
+    var controller = new AlquilerController(_context, mock.Object);
+
+    // Act
+    var result = await controller.GetAlquiler(-1);
+
+    // Assert
+    Assert.IsType<NotFoundResult>(result);
+}
+
+D2. Id nulo → BadRequest con mensaje. Con int? id, si llega nulo devuelve BadRequest con el error "Error! Debe indicar el id del alquiler".
+
+[ProducesResponseType(typeof(ValidationProblemDetails), (int)HttpStatusCode.BadRequest)]  // añadir
+public async Task<ActionResult> GetAlquiler(int? id)
+{
+    if (id == null)
+    {
+        ModelState.AddModelError("id", "Error! Debe indicar el id del alquiler");
+        return BadRequest(new ValidationProblemDetails(ModelState));
+    }
+    // ...igual
+}
+
+[Fact]
+[Trait("LevelTesting", "Unit Testing")]
+public async Task GetAlquiler_IdNulo_BadRequest_test()
+{
+    var mock = new Mock<ILogger<AlquilerController>>();
+    var controller = new AlquilerController(_context, mock.Object);
+
+    var result = await controller.GetAlquiler(null);
+
+    var badRequest = Assert.IsType<BadRequestObjectResult>(result);
+    var problem = Assert.IsType<ValidationProblemDetails>(badRequest.Value);
+    Assert.Equal("Error! Debe indicar el id del alquiler", problem.Errors.First().Value[0]);
+}
+
+D3. Id cero o negativo → BadRequest. Si id <= 0, BadRequest con "Error! El id debe ser mayor que 0". Haz la prueba con [Theory] e [InlineData(0)], [InlineData(-5)].
+
+[Theory]
+[InlineData(0)]
+[InlineData(-5)]
+[Trait("LevelTesting", "Unit Testing")]
+public async Task GetAlquiler_IdNoValido_BadRequest_test(int id)
+{
+    var mock = new Mock<ILogger<AlquilerController>>();
+    var controller = new AlquilerController(_context, mock.Object);
+
+    var result = await controller.GetAlquiler(id);
+
+    var badRequest = Assert.IsType<BadRequestObjectResult>(result);
+    var problem = Assert.IsType<ValidationProblemDetails>(badRequest.Value);
+    Assert.Equal("Error! El id debe ser mayor que 0", problem.Errors.First().Value[0]);
+}
+
+D4. Campo nuevo en el detalle. Añade a lo que devuelve GetAlquiler el PrecioTotal del alquiler (o el nombre del tipo de deporte de cada material, si te lo piden por material).
+
+public class AlquilerDetailDTO : AlquilerForCreateDTO
+{
+    public int Id { get; set; }
+    public DateTime FechaAlquiler { get; set; }
+    public decimal PrecioTotal { get; set; } // <-- 1. Nueva propiedad (usa double/decimal según tu entidad Alquiler)
+
+    public AlquilerDetailDTO() { }
+
+    public AlquilerDetailDTO(int id, DateTime fechaAlquiler, string nombreCliente, 
+        string apellidosCliente, string direccionEnvio, TipoMetodoPago metodoPago, 
+        DateTime fechaInicio, DateTime fechaFin, IList<AlquilerItemDTO> alquilerItems,
+        decimal precioTotal) // <-- 2. Nuevo parámetro en el constructor
+        : base(nombreCliente, apellidosCliente, direccionEnvio, metodoPago, fechaInicio, fechaFin, alquilerItems)
+    {
+        Id = id;
+        FechaAlquiler = fechaAlquiler;
+        PrecioTotal = precioTotal;
+    }
+
+    public override bool Equals(object? obj)
+    {
+        return obj is AlquilerDetailDTO dTO &&
+               base.Equals(obj) &&
+               Id == dTO.Id &&
+               FechaAlquiler == dTO.FechaAlquiler &&
+               PrecioTotal == dTO.PrecioTotal; // <-- 3. Crítico: comparación en Equals
+    }
+
+    public override int GetHashCode()
+    {
+        return HashCode.Combine(base.GetHashCode(), Id, FechaAlquiler, PrecioTotal);
+    }
+}
+
+var alquiler = await _context.Alquileres
+    .Where(a => a.Id == id)
+    .Include(a => a.AlquilerItems)
+        .ThenInclude(ai => ai.Material)
+            // .ThenInclude(m => m.TipoDeporte) // <-- Descomentar si te piden TipoDeporte en el item
+    .Select(a => new AlquilerDetailDTO(
+        a.Id,
+        a.FechaAlquiler,
+        a.NombreCliente,
+        a.ApellidosCliente,
+        a.DireccionEnvio,
+        a.MetodoPago,
+        a.FechaInicio,
+        a.FechaFin,
+        a.AlquilerItems.Select(ai => new AlquilerItemDTO(
+            ai.MaterialId,
+            ai.Material.Nombre,
+            ai.Material.PrecioAlquiler,
+            ai.Cantidad
+            // , ai.Material.TipoDeporte.Nombre // <-- Si piden tipo de deporte
+        )).ToList(),
+        a.PrecioTotal // <-- Pasar PrecioTotal
+    ))
+    .FirstOrDefaultAsync();
+
+    var alquilerDetail = new AlquilerDetailDTO(
+    alquiler.Id,
+    alquiler.FechaAlquiler,
+    alquiler.NombreCliente,
+    alquiler.ApellidosCliente,
+    alquiler.DireccionEnvio,
+    alquiler.MetodoPago,
+    alquiler.FechaInicio,
+    alquiler.FechaFin,
+    alquiler.AlquilerItems.Select(ai => new AlquilerItemDTO(
+        ai.MaterialId,
+        ai.Material.Nombre,
+        ai.Material.PrecioAlquiler,
+        ai.Cantidad
+    )).ToList(),
+    alquiler.PrecioTotal // <-- Pasar PrecioTotal recién calculado y guardado
+);
+
+return CreatedAtAction("GetAlquiler", new { id = alquiler.Id }, alquilerDetail);
+
+var expectedAlquiler = new AlquilerDetailDTO(
+    2, // El Id que autogenera EF InMemory tras el seed
+    DateTime.Today, 
+    alquilerForCreate.NombreCliente, 
+    alquilerForCreate.ApellidosCliente, 
+    alquilerForCreate.DireccionEnvio, 
+    alquilerForCreate.MetodoPago, 
+    alquilerForCreate.FechaInicio, 
+    alquilerForCreate.FechaFin, 
+    expectedItems,
+    30m // <-- Resultado esperado del cálculo de PrecioTotal en CreateAlquiler
+);
