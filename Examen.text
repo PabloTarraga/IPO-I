@@ -172,3 +172,73 @@ var expectedAlquiler = new AlquilerDetailDTO(
     expectedItems,
     30m // <-- Resultado esperado del cálculo de PrecioTotal en CreateAlquiler
 );
+
+dotnet test test/AppForSEII.UT/AppForSEII.UT.csproj --collect:"XPlat Code Coverage
+git push -u origin examen-practica-getinscripcion
+
+git checkout development
+git pull
+git checkout -b examen-practica-getinscripcion
+dotnet build
+dotnet test test/AppForSEII.UT/AppForSEII.UT.csproj
+
+git add .
+git commit -m "Validar id negativo en GetInscripcion (T-1xx)"
+
+git push -u origin examen-practica-getinscripcion
+
+D5. NotFound con mensaje. Cuando el alquiler no existe, GetAlquiler devuelve 404 con el texto "No existe el alquiler con id X".
+
+[ProducesResponseType(typeof(string), (int)HttpStatusCode.NotFound)]   // ahora el 404 lleva un string
+...
+if (alquiler == null)
+{
+    _logger.LogError($"Error: El alquiler con id {id} no existe");
+    return NotFound($"No existe el alquiler con id {id}");   // NotFound(objeto) → NotFoundObjectResult
+}
+
+[Fact]
+public async Task GetAlquiler_NotFound_test()
+{
+    var mock = new Mock<ILogger<AlquilerController>>();
+    var controller = new AlquilerController(_context, mock.Object);
+
+    var result = await controller.GetAlquiler(0);
+
+    var notFound = Assert.IsType<NotFoundObjectResult>(result);   // ⚠️ ya no es NotFoundResult: ahora lleva cuerpo
+    Assert.Equal("No existe el alquiler con id 0", notFound.Value);  // .Value = lo que pasaste a NotFound(...)
+}
+
+D6. Alquiler caducado. Si la fecha del alquiler es anterior a hoy, GetAlquiler devuelve BadRequest con "Error! El alquiler ya ha caducado". Necesitas un segundo alquiler con fecha pasada en el Arrange.
+
+if (alquiler.FechaAlquiler.Date < DateTime.Today)   // alquiler aquí es el DTO; .Date quita la hora
+{
+    ModelState.AddModelError("FechaAlquiler", "Error! El alquiler ya ha caducado");
+    return BadRequest(new ValidationProblemDetails(ModelState));
+}
+
+var alquilerPasado = new Alquiler(0, DateTime.Today.AddDays(-3), MetodoPago.Bizum, 10m, user);
+// id 0: la BD le asigna el siguiente libre al guardar
+var lineaPasada = new MaterialAlquilado(1, 0, 2, 5m, "Antiguo");
+lineaPasada.Material = materiales[0];          // asignar después del constructor no cuenta como "sin constructor"
+alquilerPasado.MaterialesAlquilados.Add(lineaPasada);
+_context.Add(alquilerPasado);                  // antes del SaveChanges
+
+[Fact]
+public async Task GetAlquiler_Caducado_BadRequest_test()
+{
+    var controller = new AlquilerController(_context, new Mock<ILogger<AlquilerController>>().Object);
+
+    var result = await controller.GetAlquiler(2);
+
+    var badRequest = Assert.IsType<BadRequestObjectResult>(result);
+    var problem = Assert.IsType<ValidationProblemDetails>(badRequest.Value);
+    Assert.Equal("Error! El alquiler ya ha caducado", problem.Errors.First().Value[0]);
+}
+
+D7. Materiales del detalle ordenados por nombre. El detalle devuelve sus materiales ordenados alfabéticamente. Pruébalo con un alquiler de dos materiales, metidos en el orden contrario.
+
+a.MaterialesAlquilados
+    .OrderBy(ma => ma.Material!.Nombre)    // ordenar ANTES de convertir a DTO
+    .Select(ma => new AlquilerItemDTO(...))
+    .ToList<AlquilerItemDTO>(),
